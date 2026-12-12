@@ -8,12 +8,15 @@ compared directly:
 - temporal:     2015–2016 bookings -> 2017 bookings
 
 In every case the grid search runs only on the training part; the test part is
-used once, by the refitted best model.
+used once, by the refitted best model. The decision threshold can also be tuned
+on the training part (out-of-fold predictions) with run_threshold_experiments.
 """
 
+import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.metrics import precision_recall_curve
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_predict
 
 from .data_split import split_features_target
 from .evaluation import evaluate
@@ -100,3 +103,43 @@ def run_cv_experiments(pipeline, make_grid, model_name, splits,
         })
         searches[name] = search
     return pd.DataFrame(rows), searches
+
+
+def best_f1_threshold(estimator, X, y, n_splits=5, random_state=42):
+    """Threshold that maximizes F1 on out-of-fold predictions of the training set.
+
+    Each training row is predicted by a model that did not see it, so the
+    threshold is chosen without touching the test set.
+    """
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    oof_prob = cross_val_predict(clone(estimator), X, y, cv=cv,
+                                 method="predict_proba")[:, 1]
+    precision, recall, thresholds = precision_recall_curve(y, oof_prob)
+    f1 = 2 * precision * recall / np.maximum(precision + recall, 1e-12)
+    best = np.argmax(f1[:-1])
+    return float(thresholds[best]), float(f1[best])
+
+
+def run_threshold_experiments(searches, model_name, splits,
+                              results_file="results_buse_cv.csv"):
+    """For each experiment's best model: tune the threshold on the training set, test once.
+
+    Uses the fitted searches returned by run_cv_experiments. Results are saved
+    under the model name with " (tuned threshold)" appended.
+    """
+    rows = []
+    for name, train, test in experiment_sets(splits):
+        X_train, y_train = split_features_target(train)
+        X_test, y_test = split_features_target(test)
+        search = searches[name]
+
+        threshold, oof_f1 = best_f1_threshold(search.best_estimator_, X_train, y_train)
+        print(f"[{name}] threshold {threshold:.3f} (out-of-fold F1 {oof_f1:.3f})")
+
+        y_prob = search.predict_proba(X_test)[:, 1]
+        scores = evaluate(f"{model_name} (tuned threshold)", y_test, y_prob, results_file,
+                          split=f"{name}_test", threshold=threshold)
+        rows.append({"experiment": name, "threshold": threshold, "oof_f1": oof_f1,
+                     "test_f1": scores["f1"], "test_roc_auc": scores["roc_auc"],
+                     "test_precision": scores["precision"], "test_recall": scores["recall"]})
+    return pd.DataFrame(rows)
