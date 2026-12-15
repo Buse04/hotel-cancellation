@@ -96,7 +96,7 @@ def plot_logreg_tuning(results_file="results_buse.csv", folder=None):
     axes[0].set_ylim(0.55, 0.70)
     axes[1].set_ylim(0.80, 0.95)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(0.5, -0.04))
+    fig.legend(handles, labels, frameon=False, ncol=len(models), loc="lower center", bbox_to_anchor=(0.5, -0.04))
     fig.suptitle("Logistic Regression tuning: class weighting matters, C does not", fontweight="bold")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
     save_figure(fig, folder, "logreg_tuning")
@@ -134,7 +134,7 @@ def plot_xgboost_tuning(results_file="results_buse.csv", folder=None):
         ax.set_title(f"Validation {label}")
         ax.grid(axis="y")
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, ncol=2, loc="lower center", bbox_to_anchor=(0.5, -0.04))
+    fig.legend(handles, labels, frameon=False, ncol=len(models), loc="lower center", bbox_to_anchor=(0.5, -0.04))
     fig.suptitle("XGBoost tuning: deeper trees help; class weighting raises F1 but not ROC-AUC",
                  fontweight="bold")
     fig.tight_layout(rect=(0, 0.06, 1, 1))
@@ -332,7 +332,8 @@ EXPERIMENTS = [
     ("size_matched", "Size-matched\n54k train"),
     ("temporal", "Temporal\n54k train, test 2017"),
 ]
-MODEL_COLORS = {"Logistic Regression": BLUE, "XGBoost": ORANGE}
+MODEL_COLORS = {"Logistic Regression": BLUE, "XGBoost": ORANGE,
+                "MLP": "#1f9e89", "Embedding MLP": "#8a5cd6"}
 
 
 def plot_split_comparison(results_file="results_buse_cv.csv", folder=None,
@@ -344,23 +345,25 @@ def plot_split_comparison(results_file="results_buse_cv.csv", folder=None,
     """
     results = pd.read_csv(RESULTS_DIR / results_file)
     results = results.drop_duplicates(subset=["model", "split"], keep="last")
+    models = {m: c for m, c in MODEL_COLORS.items() if m in set(results["model"])}
+    show_values = len(models) <= 2  # with more lines the numbers would overlap
     x = np.arange(len(EXPERIMENTS))
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
     for ax, metric, label, ylim in [
-        (axes[0], "f1", "F1", (0.60, 0.76)),
+        (axes[0], "f1", "F1", (0.58, 0.76)),
         (axes[1], "roc_auc", "ROC-AUC", (0.80, 0.94)),
     ]:
         ax.axvspan(1.5, 2.5, color="#f1efe9", zorder=0)
         series = {}
-        for model in MODEL_COLORS:
+        for model in models:
             rows = results[results["model"] == model].set_index("split")
             series[model] = [rows.loc[f"{exp}_test", metric] for exp, _ in EXPERIMENTS]
         offset = (ylim[1] - ylim[0]) * 0.03
-        for model, color in MODEL_COLORS.items():
+        for model, color in models.items():
             values = series[model]
             ax.plot(x, values, "-o", color=color, linewidth=2, markersize=8, label=model)
-            for i, value in enumerate(values):
+            for i, value in enumerate(values if show_values else []):
                 others = [series[m][i] for m in series if m != model]
                 below = any(value < o for o in others)
                 ax.text(x[i], value - offset if below else value + offset, f"{value:.3f}",
@@ -374,7 +377,7 @@ def plot_split_comparison(results_file="results_buse_cv.csv", folder=None,
     axes[1].text(2, 0.805, "same size,\nonly time differs", ha="center", va="bottom",
                  fontsize=9, color=GRAY)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, ncol=2, loc="lower center",
+    fig.legend(handles, labels, frameon=False, ncol=len(models), loc="lower center",
                bbox_to_anchor=(0.5, -0.02))
     fig.suptitle("Smaller training set barely matters; testing on 2017 does",
                  fontweight="bold", fontsize=13)
@@ -391,7 +394,11 @@ def plot_cv_vs_test(summary_files=None, metric="roc_auc", folder=None, name="cv_
     """
     if summary_files is None:
         summary_files = {"Logistic Regression": "cv_summary_logreg.csv",
-                         "XGBoost": "cv_summary_xgboost.csv"}
+                         "XGBoost": "cv_summary_xgboost.csv",
+                         "MLP": "cv_summary_mlp.csv",
+                         "Embedding MLP": "cv_summary_embedding_mlp.csv"}
+        summary_files = {m: f for m, f in summary_files.items()
+                         if (RESULTS_DIR / f).is_file()}
     label = {"roc_auc": "ROC-AUC", "f1": "F1"}[metric]
     exp_names = {"random": "Random", "size_matched": "Size-matched", "temporal": "Temporal"}
 
@@ -492,3 +499,93 @@ def plot_embedding_map(model, column, X, y, folder=None, label_top=12, name=None
     default_name = f"embedding_map_{column}" + (f"_min{min_bookings}" if min_bookings else "")
     save_figure(fig, folder, name or default_name)
     return fig, data
+
+
+# ---------------------------------------------------------------- final analysis
+
+def plot_permutation_importance(table=None, results_file="permutation_importance_buse.csv",
+                                top_n=12, folder=None, name="permutation_importance"):
+    """Heatmap: drop in test ROC-AUC when a feature is shuffled, for every model.
+
+    The same measure for all four models, so rows can be compared across columns.
+    Features are ordered by their average importance over the models.
+    """
+    if table is None:
+        table = pd.read_csv(RESULTS_DIR / results_file)
+    wide = table.pivot(index="feature", columns="model", values="importance")
+    wide = wide[[m for m in MODEL_COLORS if m in wide.columns]]
+    wide = wide.loc[wide.mean(axis=1).sort_values(ascending=False).index[:top_n]]
+
+    fig, ax = plt.subplots(figsize=(2.0 + 1.6 * wide.shape[1], 0.45 * top_n + 1.6))
+    vmax = max(wide.to_numpy().max(), 0.01)
+    image = ax.imshow(wide.clip(lower=0).to_numpy(), cmap="Blues", vmin=0, vmax=vmax,
+                      aspect="auto")
+    for i in range(wide.shape[0]):
+        for j in range(wide.shape[1]):
+            value = wide.iat[i, j]
+            ax.text(j, i, f"{value:.3f}", ha="center", va="center", fontsize=9,
+                    color="white" if value > 0.6 * vmax else INK)
+    ax.set_xticks(range(wide.shape[1]), wide.columns, rotation=0)
+    ax.set_yticks(range(wide.shape[0]), wide.index)
+    ax.tick_params(length=0)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.grid(False)
+    bar = fig.colorbar(image, ax=ax, shrink=0.8)
+    bar.set_label("Drop in test ROC-AUC when shuffled")
+    ax.set_title(f"Permutation importance: top {top_n} features, all models",
+                 fontweight="bold")
+    fig.tight_layout()
+    save_figure(fig, folder, name)
+    return fig
+
+
+def plot_ablation(table=None, results_file="ablation_buse.csv", metric="roc_auc",
+                  folder=None, name="leakage_ablation"):
+    """Test score of each model with all features and without the suspected leaky ones."""
+    if table is None:
+        table = pd.read_csv(RESULTS_DIR / results_file)
+    feature_sets = list(dict.fromkeys(table["features"]))
+    experiments = list(dict.fromkeys(table["experiment"]))
+    models = [m for m in MODEL_COLORS if m in set(table["model"])]
+    label = {"roc_auc": "ROC-AUC", "f1": "F1"}[metric]
+    tick_labels = {"all features": "All features",
+                   "without arrival-time features": "Without parking,\nassigned room,\nbooking changes",
+                   "without arrival-time features and country": "... and\nwithout country"}
+
+    fig, axes = plt.subplots(1, len(experiments), figsize=(5.6 * len(experiments), 4.8),
+                             sharey=True)
+    axes = np.atleast_1d(axes)
+    x = np.arange(len(feature_sets))
+    for ax, experiment in zip(axes, experiments):
+        part = table[table["experiment"] == experiment]
+        ends = []
+        for model in models:
+            values = (part[part["model"] == model].set_index("features")
+                      .loc[feature_sets, metric].to_numpy())
+            ax.plot(x, values, "-o", color=MODEL_COLORS[model], linewidth=2, markersize=7,
+                    label=model)
+            ends.append((values[-1], values[-1] - values[0], MODEL_COLORS[model]))
+        # change labels at the right end, pushed apart so they do not overlap
+        ends.sort()
+        low, high = table[metric].min(), table[metric].max()
+        gap = 0.045 * (high - low)
+        positions = []
+        for value, _, _ in ends:
+            positions.append(value if not positions else max(value, positions[-1] + gap))
+        for (value, change, color), y in zip(ends, positions):
+            ax.text(x[-1] + 0.1, y, f"{change:+.3f}", va="center", fontsize=9, color=color)
+        ax.set_xticks(x, [tick_labels.get(f, f) for f in feature_sets], fontsize=9)
+        ax.set_xlim(-0.3, len(feature_sets) - 0.4)
+        ax.set_title({"random": "Random split", "temporal": "Temporal split (test 2017)",
+                      "size_matched": "Size-matched split"}.get(experiment, experiment))
+        ax.grid(axis="y")
+    axes[0].set_ylabel(f"Test {label}")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, ncol=len(models), loc="lower center",
+               bbox_to_anchor=(0.5, -0.02))
+    fig.suptitle(f"Leakage ablation: test {label} without the suspected features "
+                 f"(number = change vs. all features)", fontweight="bold", fontsize=12)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    save_figure(fig, folder, name)
+    return fig
