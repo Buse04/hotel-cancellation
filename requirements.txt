@@ -1,6 +1,6 @@
 absl-py==2.5.1
 anyio==4.15.1
-appnope==1.0.0
+appnope==1.0.0; sys_platform == "darwin"
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.1.0
 arrow==1.4.0
