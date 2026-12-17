@@ -1,0 +1,2 @@
+model,n_d,n_a,learning_rate,cat_emb_dim,n_steps,gamma,lambda_sparse,mask_type,threshold,epochs,selection_metric
+tabnet_4,8,8,0.01,2,3,1.1,0.001,sparsemax,0.35,52,training_cv_average_precision
