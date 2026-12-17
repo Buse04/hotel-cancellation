@@ -54,6 +54,21 @@ def temporal_split(
         raise ValueError("Temporal train and test sets must both contain bookings.")
     return train, test
 
+def size_matched_split(dataset, train_size, random_state=42):
+    """Random stratified split with the same train/test sizes as the temporal split.
+
+    Used to separate the effect of time from the effect of training-set size:
+    with equal sizes, the only difference from the temporal split is whether
+    bookings are assigned at random or by arrival year.
+    """
+    train, test = train_test_split(
+        dataset,
+        train_size=train_size,
+        stratify=dataset["is_canceled"],
+        random_state=random_state,
+    )
+    return train.copy(), test.copy()
+
 def split_features_target(
         dataset: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.Series]:
@@ -71,6 +86,9 @@ def main() -> dict[str, dict[str, pd.DataFrame]]:
     bookings = preprocess_bookings()
     random_train, random_validation, random_test = random_split(bookings)
     temporal_train, temporal_test = temporal_split(bookings)
+    size_matched_train, size_matched_test = size_matched_split(
+        bookings, train_size=len(temporal_train)
+    )
     return {
         "random": {
             "train": random_train,
@@ -80,6 +98,10 @@ def main() -> dict[str, dict[str, pd.DataFrame]]:
         "temporal": {
             "train": temporal_train,
             "test": temporal_test,
+        },
+        "size_matched": {
+            "train": size_matched_train,
+            "test": size_matched_test
         },
     }
 
