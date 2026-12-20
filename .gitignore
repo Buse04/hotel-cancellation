@@ -8,4 +8,5 @@ to-do.txt
 .gitignore
 .idea/
 notebooks/preprocessing_eda.ipynb
+/tests/test_tabnet.py
 

@@ -1,0 +1,13 @@
+experiment,model,candidate,features,dropped_columns,train_rows,test_rows,roc_auc,roc_auc_change
+random,Random Forest,random_randomForest_9,all features,,72342,12767,0.9097795141207039,0.0
+random,Random Forest,random_randomForest_9,without arrival-time features,"required_car_parking_spaces, assigned_room_type, booking_changes",72342,12767,0.8910471621229632,-0.018732351997740704
+random,Random Forest,random_randomForest_9,without arrival-time features and country,"required_car_parking_spaces, assigned_room_type, booking_changes, country",72342,12767,0.8351996819944718,-0.07457983212623209
+random,LightGBM,lightgbm_9,all features,,72342,12767,0.9151484358333295,0.0
+random,LightGBM,lightgbm_9,without arrival-time features,"required_car_parking_spaces, assigned_room_type, booking_changes",72342,12767,0.890505232817802,-0.02464320301552747
+random,LightGBM,lightgbm_9,without arrival-time features and country,"required_car_parking_spaces, assigned_room_type, booking_changes, country",72342,12767,0.8349354396595253,-0.08021299617380417
+temporal,Random Forest,temporal_randomForest_9,all features,,53998,31111,0.8408823702533545,0.0
+temporal,Random Forest,temporal_randomForest_9,without arrival-time features,"required_car_parking_spaces, assigned_room_type, booking_changes",53998,31111,0.8198467791763635,-0.021035591076991045
+temporal,Random Forest,temporal_randomForest_9,without arrival-time features and country,"required_car_parking_spaces, assigned_room_type, booking_changes, country",53998,31111,0.7808700485739052,-0.060012321679449365
+temporal,LightGBM,lightgbm_5,all features,,53998,31111,0.854188625156434,0.0
+temporal,LightGBM,lightgbm_5,without arrival-time features,"required_car_parking_spaces, assigned_room_type, booking_changes",53998,31111,0.8258505522883313,-0.02833807286810275
+temporal,LightGBM,lightgbm_5,without arrival-time features and country,"required_car_parking_spaces, assigned_room_type, booking_changes, country",53998,31111,0.7789799223547897,-0.07520870280164427

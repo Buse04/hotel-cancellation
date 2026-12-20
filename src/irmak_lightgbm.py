@@ -134,6 +134,16 @@ def summarize_splits(data_splits) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def build_booking_encoder(training_features):
+    """One-hot encode categorical features within each training fold."""
+    numeric = training_features.select_dtypes(include="number").columns.tolist()
+    categorical = [column for column in training_features if column not in numeric]
+    return ColumnTransformer([
+        ("categorical", OneHotEncoder(handle_unknown="ignore", sparse_output=True), categorical),
+        ("numeric", "passthrough", numeric),
+    ], sparse_threshold=1.0)
+
+
 def build_lightgbm_pipeline(training_features, parameters, config: ExperimentConfig) -> Pipeline:
     """Build a fresh fold-local one-hot encoder and binary LightGBM classifier."""
     try:
@@ -143,12 +153,7 @@ def build_lightgbm_pipeline(training_features, parameters, config: ExperimentCon
             "Install requirements.txt in the notebook's Python environment: "
             "python -m pip install -r requirements.txt"
         ) from error
-    numeric_columns = training_features.select_dtypes(include="number").columns.tolist()
-    categorical_columns = [column for column in training_features if column not in numeric_columns]
-    encoder = ColumnTransformer([
-        ("categorical", OneHotEncoder(handle_unknown="ignore", sparse_output=True), categorical_columns),
-        ("numeric", "passthrough", numeric_columns),
-    ], sparse_threshold=1.0)
+    encoder = build_booking_encoder(training_features)
     classifier = LGBMClassifier(
         objective="binary", random_state=config.random_seed,
         n_jobs=config.model_jobs, importance_type="gain", verbosity=-1,
